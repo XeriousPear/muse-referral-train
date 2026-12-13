@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Meta Muse 邀请码互助接龙 · 双方各得 10 亿 Token</title>
-  <!-- 引入 Supabase 官方 JS SDK（使用 unpkg 节点） -->
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -15,6 +14,7 @@
       --primary: #3b82f6;
       --primary-glow: rgba(59, 130, 246, 0.25);
       --accent: #10b981;
+      --purple: #8b5cf6;
       --warn: #f59e0b;
       --danger: #ef4444;
       --text: #f1f5f9;
@@ -81,7 +81,7 @@
       font-size: 14px;
     }
 
-    /* 置顶推荐卡片（你的邀请码固定首位） */
+    /* 顶部推荐位（自动在站长置顶与随机幸运置顶之间切换） */
     .featured-card {
       position: relative;
       background: linear-gradient(145deg, #17233c 0%, #111827 100%);
@@ -90,6 +90,12 @@
       border-radius: var(--radius);
       padding: 22px;
       margin-bottom: 24px;
+      transition: border-color 0.25s ease;
+    }
+
+    .featured-card.is-random {
+      border-color: var(--purple);
+      box-shadow: 0 12px 32px rgba(139, 92, 246, 0.22);
     }
 
     .featured-tag {
@@ -105,6 +111,10 @@
       letter-spacing: 0.03em;
     }
 
+    .featured-card.is-random .featured-tag {
+      background: linear-gradient(90deg, #7c3aed, #a855f7);
+    }
+
     .featured-top {
       display: flex;
       justify-content: space-between;
@@ -118,6 +128,7 @@
       display: flex;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
     }
 
     .code-value {
@@ -126,6 +137,13 @@
       font-weight: 800;
       letter-spacing: 0.12em;
       color: #fff;
+    }
+
+    .featured-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
     .quota-pill {
@@ -156,7 +174,7 @@
       color: #fff;
       border: none;
       border-radius: 10px;
-      padding: 10px 18px;
+      padding: 9px 16px;
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
@@ -178,6 +196,11 @@
       color: #cbd5e1;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
       padding-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
 
     /* 兑换步骤提示 */
@@ -450,6 +473,63 @@
       background: rgba(239, 68, 68, 0.1);
     }
 
+    .btn-mini.btn-admin {
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.1);
+    }
+
+    .btn-mini.btn-danger {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.1);
+    }
+
+    .admin-bar {
+      width: 100%;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(245, 158, 11, 0.25);
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .admin-label {
+      font-size: 11px;
+      color: #fbbf24;
+      margin-right: 4px;
+    }
+
+    footer {
+      margin-top: 36px;
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+    }
+
+    .admin-toggle-btn {
+      background: transparent;
+      border: 1px solid #1e293b;
+      color: #64748b;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .admin-toggle-btn:hover {
+      color: #cbd5e1;
+      border-color: #334155;
+    }
+
+    .admin-toggle-btn.active {
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.1);
+    }
+
     .empty-state {
       text-align: center;
       padding: 32px 16px;
@@ -501,26 +581,19 @@
 <body>
   <div class="container">
     <header>
-      <span class="badge"><span class="live-dot"></span> 云端实时同步 · 众包余量更新</span>
+      <span class="badge"><span class="live-dot"></span> 云端实时同步 · 满额自动轮换置顶</span>
       <h1>Muse 邀请码互助接龙</h1>
       <p class="subtitle">新用户注册 48 小时内填写邀请码，双方各得 10 亿永久 Token</p>
     </header>
 
-    <!-- 置顶推荐位（你的邀请码固定首位，不受访客报错影响） -->
-    <section class="featured-card" aria-label="站长置顶邀请码">
-      <span class="featured-tag">站长置顶 · 实时有位</span>
-      <div class="featured-top">
-        <div class="code-box">
-          <span class="code-value" id="featuredCodeText">JGBO1S</span>
-          <span class="quota-pill" id="featuredQuota">剩余 26 / 30 名额</span>
+    <!-- 动态置顶区：优先显示未满的站长置顶码，满额后自动随机抽取队列中未满的用户置顶 -->
+    <section id="featuredContainer" aria-label="置顶推荐邀请码">
+      <div class="featured-card">
+        <span class="featured-tag">正在加载推荐位...</span>
+        <div class="empty-state" style="border:none;background:transparent;padding:16px 0;">
+          正在从云端同步可用邀请码...
         </div>
-        <button class="btn-copy" onclick="copyCode(CONFIG.featuredCode, this, true)">
-          一键复制邀请码
-        </button>
       </div>
-      <p class="featured-desc" id="featuredNote">
-        亲测秒到账 10 亿 Token！使用上方置顶码后，欢迎在下方提交你的邀请码加入全网接龙。
-      </p>
     </section>
 
     <!-- 3 步兑换指南 -->
@@ -542,10 +615,10 @@
       </div>
     </section>
 
-    <!-- 访客提交接龙（强制填写剩余名额） -->
+    <!-- 访客提交接龙 -->
     <section class="submit-card">
       <h2 class="section-title">发布我的邀请码到接龙池</h2>
-      <p class="section-sub">请如实填写当前剩余名额（1～30），转发本页面可加快你的码被使用：</p>
+      <p class="section-sub">如实填写当前剩余名额（1～30），当前置顶码满额后将从队列中随机抽取置顶：</p>
       <form class="form-row" onsubmit="handleAddCode(event)">
         <input
           type="text"
@@ -584,61 +657,54 @@
           <button class="btn-refresh" onclick="fetchQueue(true)">刷新</button>
         </div>
       </div>
-      <p class="crowd-tip">💡 互助公约：兑换成功后请顺手点一下 <strong>「已用 -1」</strong>；若提示已满请点 <strong>「已满」</strong>（2 人反馈自动沉底）。</p>
+      <p class="crowd-tip">💡 互助公约：兑换成功后请顺手点一下 <strong>「已用 -1」</strong>；若提示已满请点 <strong>「已满」</strong>（2 人反馈自动沉底并轮换）。</p>
       <div class="queue-list" id="queueList">
         <div class="empty-state">正在同步云端接龙数据...</div>
       </div>
     </section>
+
+    <footer>
+      <button id="adminToggleBtn" class="admin-toggle-btn" onclick="toggleAdminMode()">⚙️ 站长管理</button>
+    </footer>
   </div>
 
   <div class="toast" id="toast">已复制到剪贴板</div>
 
   <script>
-    /**
-     * =========================================================
-     * 【配置区】更新你的置顶剩余名额时修改 remainingSlots 即可
-     * =========================================================
-     */
     const CONFIG = {
-      featuredCode: "JGBO1S",
-      remainingSlots: 26,
-      totalSlots: 30,
-      note: "亲测秒到账 10 亿 Token！使用上方置顶码后，欢迎在下方提交你的邀请码加入全网接龙。",
-
       supabaseUrl: "https://zehhmctfolrfvljoutss.supabase.co",
       supabaseAnonKey: "sb_publishable_0esFTNr29u1hACpsHjCaNg_a6dPb1dm"
     };
 
-    // 达到多少人点击「已满」后自动标记失效并沉底（防单个同行恶意捣乱）
     const FULL_REPORT_THRESHOLD = 2;
-
     const sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey);
 
-    function init() {
-      document.getElementById("featuredCodeText").textContent = CONFIG.featuredCode.toUpperCase();
-      document.getElementById("featuredQuota").textContent = `剩余 ${CONFIG.remainingSlots} / ${CONFIG.totalSlots} 名额`;
-      document.getElementById("featuredNote").textContent = CONFIG.note;
+    let allCodes = [];
+    let currentRandomFeaturedCode = null;
+    let adminPass = sessionStorage.getItem("muse_admin_pass") || "";
 
+    function init() {
+      updateAdminButtonUI();
       fetchQueue(false);
       subscribeRealtime();
     }
 
-    // 拉取最新 60 条接龙记录
     async function fetchQueue(manual = false) {
       const { data, error } = await sb
         .from("muse_codes")
-        .select("code, note, remaining_slots, full_reports, created_at, updated_at")
+        .select("code, note, remaining_slots, full_reports, is_pinned, created_at, updated_at")
         .order("created_at", { ascending: false })
-        .limit(60);
+        .limit(80);
 
       if (error) {
         console.error("读取失败:", error);
         document.getElementById("queueList").innerHTML =
-          `<div class="empty-state">数据库连接失败，请检查配置或数据库权限</div>`;
+          `<div class="empty-state">数据库连接失败，请确认已在 SQL Editor 执行最新升级脚本</div>`;
         return;
       }
 
-      renderQueue(data || []);
+      allCodes = data || [];
+      renderAll();
       if (manual) showToast("已刷新最新接龙列表");
     }
 
@@ -658,22 +724,142 @@
       return (item.remaining_slots ?? 30) <= 0 || (item.full_reports ?? 0) >= FULL_REPORT_THRESHOLD;
     }
 
-    function renderQueue(list) {
-      const container = document.getElementById("queueList");
+    function pickFeatured(list) {
+      const activeList = list.filter(item => !isCodeFull(item));
 
-      // 智能排序：有余量的排前面（按最新提交），已满/失效的自动沉底
-      const sorted = [...list].sort((a, b) => {
+      // 1. 优先展示未满的站长置顶码
+      const pinned = activeList.find(item => item.is_pinned);
+      if (pinned) {
+        currentRandomFeaturedCode = null;
+        return { item: pinned, mode: "pinned", activeCount: activeList.length };
+      }
+
+      // 2. 站长置顶码已满（或未设置）时，自动随机抽取一位未满的互助用户置顶
+      if (activeList.length > 0) {
+        let chosen = activeList.find(item => item.code === currentRandomFeaturedCode);
+        if (!chosen) {
+          chosen = activeList[Math.floor(Math.random() * activeList.length)];
+          currentRandomFeaturedCode = chosen.code;
+        }
+        return { item: chosen, mode: "random", activeCount: activeList.length };
+      }
+
+      // 3. 队列中所有码都已满
+      currentRandomFeaturedCode = null;
+      return { item: null, mode: "empty", activeCount: 0 };
+    }
+
+    function rerollFeatured() {
+      const activeList = allCodes.filter(item => !isCodeFull(item) && !item.is_pinned);
+      if (activeList.length <= 1) {
+        showToast("当前队列中只有这 1 个可用邀请码啦");
+        return;
+      }
+      const candidates = activeList.filter(item => item.code !== currentRandomFeaturedCode);
+      const next = candidates[Math.floor(Math.random() * candidates.length)];
+      currentRandomFeaturedCode = next.code;
+      renderAll();
+      showToast(`已随机切换置顶码：${next.code}`);
+    }
+
+    function renderAll() {
+      const featured = pickFeatured(allCodes);
+      renderFeatured(featured);
+      renderQueue(allCodes, featured.item ? featured.item.code : null);
+    }
+
+    function renderAdminControls(item) {
+      if (!adminPass) return "";
+      const code = escapeHtml(item.code);
+      const slots = item.remaining_slots ?? 0;
+      const isPinned = !!item.is_pinned;
+
+      return `
+        <div class="admin-bar">
+          <span class="admin-label">站长操作:</span>
+          <button class="btn-mini btn-admin" onclick="adminSetSlots('${code}', ${slots})">改余量</button>
+          <button class="btn-mini btn-admin" onclick="adminMarkFull('${code}')">一键标满</button>
+          <button class="btn-mini btn-admin" onclick="adminTogglePin('${code}', ${!isPinned})">
+            ${isPinned ? "取消置顶" : "设为站长置顶"}
+          </button>
+          <button class="btn-mini btn-danger" onclick="adminDeleteCode('${code}')">删除</button>
+        </div>
+      `;
+    }
+
+    function renderFeatured({ item, mode, activeCount }) {
+      const container = document.getElementById("featuredContainer");
+
+      if (mode === "empty" || !item) {
+        container.innerHTML = `
+          <div class="featured-card is-random">
+            <span class="featured-tag">🎲 置顶位空缺中</span>
+            <p style="font-size:14px;color:#cbd5e1;margin-top:6px;">
+              当前池内所有邀请码均已拉满！快在下方发布你的 6 位邀请码，将立即自动登上顶部置顶位。
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      const code = escapeHtml(item.code);
+      const slots = item.remaining_slots ?? 30;
+      const isRandom = mode === "random";
+      const alreadyUsed = localStorage.getItem(`muse_used_${code}`) === "1";
+      const alreadyReported = localStorage.getItem(`muse_full_${code}`) === "1";
+
+      const tagText = isRandom ? "🎲 幸运随机置顶 · 满额自动接力" : "站长置顶 · 实时有位";
+      const pillClass = slots <= 5 ? "quota-pill low" : "quota-pill";
+
+      container.innerHTML = `
+        <div class="featured-card ${isRandom ? "is-random" : ""}">
+          <span class="featured-tag">${tagText}</span>
+          <div class="featured-top">
+            <div class="code-box">
+              <span class="code-value">${code}</span>
+              <span class="${pillClass}">约剩 ${slots} / 30 名额</span>
+            </div>
+            <div class="featured-actions">
+              <button class="btn-copy" onclick="copyCode('${code}', this)">一键复制邀请码</button>
+              <button
+                class="btn-mini btn-used"
+                onclick="handleMarkUsed('${code}', this)"
+                ${alreadyUsed ? "disabled" : ""}
+              >${alreadyUsed ? "已登记" : "已用 -1"}</button>
+              ${isRandom ? `
+                <button
+                  class="btn-mini btn-full"
+                  onclick="handleReportFull('${code}', this)"
+                  ${alreadyReported ? "disabled" : ""}
+                >${alreadyReported ? "已反馈" : "已满"}</button>
+                ${activeCount > 1 ? `<button class="btn-mini" onclick="rerollFeatured()">🎲 换一个</button>` : ""}
+              ` : ""}
+            </div>
+          </div>
+          <div class="featured-desc">
+            <span>${escapeHtml(item.note || "互助接龙，欢迎使用！兑换完请顺手点一下「已用 -1」")}</span>
+          </div>
+          ${renderAdminControls(item)}
+        </div>
+      `;
+    }
+
+    function renderQueue(list, excludeCode) {
+      const container = document.getElementById("queueList");
+      const visibleList = list.filter(item => item.code !== excludeCode);
+
+      const sorted = [...visibleList].sort((a, b) => {
         const aFull = isCodeFull(a) ? 1 : 0;
         const bFull = isCodeFull(b) ? 1 : 0;
         if (aFull !== bFull) return aFull - bFull;
         return new Date(b.created_at) - new Date(a.created_at);
       });
 
-      const activeCount = sorted.filter(item => !isCodeFull(item)).length;
-      document.getElementById("queueCount").textContent = `可用 ${activeCount} / 共 ${sorted.length} 条`;
+      const activeTotal = list.filter(item => !isCodeFull(item)).length;
+      document.getElementById("queueCount").textContent = `全池可用 ${activeTotal} / 共 ${list.length} 条`;
 
       if (sorted.length === 0) {
-        container.innerHTML = `<div class="empty-state">暂无排队记录，快来抢占第一个接龙位！</div>`;
+        container.innerHTML = `<div class="empty-state">其他排队名额虚位以待，快来发布你的邀请码参与接力！</div>`;
         return;
       }
 
@@ -690,7 +876,7 @@
         let pillText = `约剩 ${slots} 位`;
         if (full) {
           pillClass += " full";
-          pillText = "疑似已满";
+          pillText = "已满";
         } else if (slots <= 5) {
           pillClass += " low";
         }
@@ -712,28 +898,26 @@
               </span>
             </div>
             <div class="queue-btns">
-              <button class="btn-mini" onclick="copyCode('${code}', this, false)">复制</button>
+              <button class="btn-mini" onclick="copyCode('${code}', this)">复制</button>
               ${full ? "" : `
                 <button
                   class="btn-mini btn-used"
                   onclick="handleMarkUsed('${code}', this)"
                   ${alreadyUsed ? "disabled" : ""}
-                  title="兑换成功后点此帮大家更新余量"
                 >${alreadyUsed ? "已登记" : "已用 -1"}</button>
                 <button
                   class="btn-mini btn-full"
                   onclick="handleReportFull('${code}', this)"
                   ${alreadyReported ? "disabled" : ""}
-                  title="如果提示名额已满请点此反馈"
                 >${alreadyReported ? "已反馈" : "已满"}</button>
               `}
             </div>
+            ${renderAdminControls(item)}
           </div>
         `;
       }).join("");
     }
 
-    // 提交新邀请码（强制校验剩余次数 1~30）
     async function handleAddCode(e) {
       e.preventDefault();
       const codeInput = document.getElementById("inputCode");
@@ -755,13 +939,8 @@
         return;
       }
 
-      if (code === CONFIG.featuredCode.toUpperCase()) {
-        showToast("该邀请码已在顶部置顶推荐位！");
-        return;
-      }
-
       const lastSubmit = Number(localStorage.getItem("muse_last_submit") || 0);
-      if (Date.now() - lastSubmit < 30000) {
+      if (!adminPass && Date.now() - lastSubmit < 30000) {
         showToast("提交太频繁啦，请 30 秒后再试");
         return;
       }
@@ -781,7 +960,7 @@
           showToast(`邀请码 ${code} 已经在接龙列表中了！`);
         } else {
           console.error(error);
-          showToast("发布失败，请检查是否已执行最新建表/升级 SQL");
+          showToast("发布失败，请检查数据库连接");
         }
         return;
       }
@@ -794,7 +973,6 @@
       fetchQueue(false);
     }
 
-    // 众包更新：访客点「已用 -1」
     async function handleMarkUsed(code, btnEl) {
       if (localStorage.getItem(`muse_used_${code}`) === "1") return;
       btnEl.disabled = true;
@@ -810,11 +988,14 @@
       }
 
       localStorage.setItem(`muse_used_${code}`, "1");
-      showToast(`感谢互助！${code} 剩余名额已更新为约 ${data} 位`);
+      if (data <= 0) {
+        showToast(`${code} 已拉满！顶部置顶位将自动切换下一位互助伙伴`);
+      } else {
+        showToast(`感谢互助！${code} 剩余名额已更新为约 ${data} 位`);
+      }
       fetchQueue(false);
     }
 
-    // 众包核销：访客点「已满」
     async function handleReportFull(code, btnEl) {
       if (localStorage.getItem(`muse_full_${code}`) === "1") return;
       btnEl.disabled = true;
@@ -831,14 +1012,97 @@
 
       localStorage.setItem(`muse_full_${code}`, "1");
       if (data >= FULL_REPORT_THRESHOLD) {
-        showToast(`已标记 ${code} 为已满并自动沉底，感谢反馈！`);
+        showToast(`${code} 已标记满额并自动沉底，感谢反馈！`);
       } else {
         showToast(`已记录反馈（${data}/${FULL_REPORT_THRESHOLD}），再有 1 人确认将自动沉底`);
       }
       fetchQueue(false);
     }
 
-    async function copyCode(code, btnEl, isFeatured) {
+    /* ================= 站长网页端管理功能 ================= */
+    function toggleAdminMode() {
+      if (adminPass) {
+        adminPass = "";
+        sessionStorage.removeItem("muse_admin_pass");
+        updateAdminButtonUI();
+        renderAll();
+        showToast("已退出站长管理模式");
+        return;
+      }
+
+      const input = prompt("请输入站长管理口令（在 Supabase SQL 中设置的口令）：");
+      if (!input) return;
+      adminPass = input.trim();
+      sessionStorage.setItem("muse_admin_pass", adminPass);
+      updateAdminButtonUI();
+      renderAll();
+      showToast("已进入站长管理模式（仅当前标签页有效）");
+    }
+
+    function updateAdminButtonUI() {
+      const btn = document.getElementById("adminToggleBtn");
+      if (adminPass) {
+        btn.textContent = "🔓 退出站长管理模式";
+        btn.classList.add("active");
+      } else {
+        btn.textContent = "⚙️ 站长管理";
+        btn.classList.remove("active");
+      }
+    }
+
+    async function callAdminRpc(payload, successMsg) {
+      const { error } = await sb.rpc("admin_update_code", {
+        admin_pass: adminPass,
+        target_code: payload.code,
+        new_slots: payload.newSlots ?? null,
+        set_pin: payload.setPin ?? null,
+        do_delete: payload.doDelete ?? false
+      });
+
+      if (error) {
+        console.error(error);
+        if (error.message && error.message.includes("管理口令错误")) {
+          adminPass = "";
+          sessionStorage.removeItem("muse_admin_pass");
+          updateAdminButtonUI();
+          renderAll();
+          showToast("管理口令错误，请重新验证");
+        } else {
+          showToast("操作失败：" + (error.message || "未知错误"));
+        }
+        return;
+      }
+
+      showToast(successMsg);
+      fetchQueue(false);
+    }
+
+    function adminSetSlots(code, currentSlots) {
+      const val = prompt(`修改 ${code} 的剩余名额（输入 0～30，填 0 会立即标满并轮换置顶）：`, String(currentSlots));
+      if (val === null) return;
+      const num = parseInt(val, 10);
+      if (isNaN(num) || num < 0 || num > 30) {
+        showToast("请输入 0～30 之间的整数");
+        return;
+      }
+      callAdminRpc({ code, newSlots: num }, `${code} 剩余名额已更新为 ${num}`);
+    }
+
+    function adminMarkFull(code) {
+      if (!confirm(`确认将 ${code} 标记为已满？若当前在置顶位，将自动随机轮换下一位。`)) return;
+      callAdminRpc({ code, newSlots: 0 }, `${code} 已标满，置顶位已自动轮换`);
+    }
+
+    function adminTogglePin(code, pinStatus) {
+      callAdminRpc({ code, setPin: pinStatus }, pinStatus ? `已将 ${code} 设为站长置顶` : `已取消 ${code} 的置顶`);
+    }
+
+    function adminDeleteCode(code) {
+      if (!confirm(`确认彻底删除邀请码 ${code}？`)) return;
+      callAdminRpc({ code, doDelete: true }, `已删除 ${code}`);
+    }
+
+    async function copyCode(code, btnEl) {
       try {
         await navigator.clipboard.writeText(code);
       } catch (err) {
@@ -850,11 +1114,7 @@
         document.body.removeChild(textarea);
       }
 
-      if (isFeatured) {
-        showToast(`已复制置顶邀请码：${code}`);
-      } else {
-        showToast(`已复制 ${code}！兑换完记得点「已用 -1」帮大家更新余量`);
-      }
+      showToast(`已复制 ${code}！兑换完记得点「已用 -1」帮大家更新余量`);
 
       if (btnEl) {
         const originalText = btnEl.textContent;
