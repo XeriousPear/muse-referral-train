@@ -81,7 +81,7 @@
       font-size: 14px;
     }
 
-    /* 顶部推荐位（自动在站长置顶与随机幸运置顶之间切换） */
+    /* 顶部推荐位 */
     .featured-card {
       position: relative;
       background: linear-gradient(145deg, #17233c 0%, #111827 100%);
@@ -319,11 +319,85 @@
       cursor: not-allowed;
     }
 
+    /* 提交后的分享加速卡片 */
+    .share-box {
+      margin-top: 16px;
+      padding: 14px 16px;
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 12px;
+      animation: fadeIn 0.25s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .share-header {
+      font-size: 13px;
+      font-weight: 600;
+      color: #6ee7b7;
+      margin-bottom: 8px;
+    }
+
+    .share-preview {
+      background: rgba(11, 15, 25, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #cbd5e1;
+      line-height: 1.55;
+      margin-bottom: 10px;
+      word-break: break-all;
+    }
+
+    .share-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-share-primary {
+      background: var(--accent);
+      color: #052e16;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    .btn-share-primary:hover {
+      opacity: 0.9;
+    }
+
+    .btn-share-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-share-secondary:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
     /* 互助接龙列表 */
     .list-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-bottom: 8px;
     }
 
@@ -336,7 +410,7 @@
     .list-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     .btn-refresh {
@@ -344,7 +418,7 @@
       border: 1px solid var(--border);
       color: var(--muted);
       border-radius: 6px;
-      padding: 3px 8px;
+      padding: 3px 9px;
       font-size: 12px;
       cursor: pointer;
     }
@@ -586,7 +660,7 @@
       <p class="subtitle">新用户注册 48 小时内填写邀请码，双方各得 10 亿永久 Token</p>
     </header>
 
-    <!-- 动态置顶区：优先显示未满的站长置顶码，满额后自动随机抽取队列中未满的用户置顶 -->
+    <!-- 动态置顶区 -->
     <section id="featuredContainer" aria-label="置顶推荐邀请码">
       <div class="featured-card">
         <span class="featured-tag">正在加载推荐位...</span>
@@ -646,6 +720,22 @@
         />
         <button type="submit" id="submitBtn" class="btn-submit">发布到队列</button>
       </form>
+
+      <!-- 提交成功后自动展示的一键复制分享文案区 -->
+      <div id="shareBox" class="share-box" style="display:none;">
+        <div class="share-header">
+          🎉 你的邀请码 <span id="shareCodeBadge"></span> 已进入接龙池！顺手转发本页可大幅加快拉满速度：
+        </div>
+        <div class="share-preview" id="sharePreview"></div>
+        <div class="share-actions">
+          <button type="button" class="btn-share-primary" onclick="copyShareText('link', this)">
+            📋 一键复制分享文案（群聊 / 论坛 / X）
+          </button>
+          <button type="button" class="btn-share-secondary" onclick="copyShareText('nolink', this)">
+            📱 复制无链接版（抖音 / 小红书防吞评）
+          </button>
+        </div>
+      </div>
     </section>
 
     <!-- 接龙列表 -->
@@ -654,10 +744,11 @@
         <h2 class="section-title">最新互助接龙列表</h2>
         <div class="list-actions">
           <span class="section-sub" id="queueCount" style="margin:0;">加载中...</span>
+          <button class="btn-refresh" onclick="copyGeneralShare(this)">📣 分享本页</button>
           <button class="btn-refresh" onclick="fetchQueue(true)">刷新</button>
         </div>
       </div>
-      <p class="crowd-tip">💡 互助公约：兑换成功后请顺手点一下 <strong>「已用 -1」</strong>；若提示已满请点 <strong>「已满」</strong>（2 人反馈自动沉底并轮换）。</p>
+      <p class="crowd-tip">💡 互助公约：兑换成功后请顺手点一下 <strong>「已用 -1」</strong>；若提示已满请点 <strong>「已满」</strong>（3 人反馈自动沉底并轮换）。</p>
       <div class="queue-list" id="queueList">
         <div class="empty-state">正在同步云端接龙数据...</div>
       </div>
@@ -673,20 +764,75 @@
   <script>
     const CONFIG = {
       supabaseUrl: "https://zehhmctfolrfvljoutss.supabase.co",
-      supabaseAnonKey: "sb_publishable_0esFTNr29u1hACpsHjCaNg_a6dPb1dm"
+      supabaseAnonKey: "sb_publishable_0esFTNr29u1hACpsHjCaNg_a6dPb1dm",
+      siteUrl: "https://xeriouspear.github.io/muse-referral-train/",
+      githubSearchHint: "GitHub 搜 xeriouspear 找到 muse-referral-train"
     };
 
-    const FULL_REPORT_THRESHOLD = 2;
+    const FULL_REPORT_THRESHOLD = 3;
     const sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey);
 
     let allCodes = [];
     let currentRandomFeaturedCode = null;
+    let lastSubmitted = null;
     let adminPass = sessionStorage.getItem("muse_admin_pass") || "";
+
+    function getShareUrl() {
+      if (window.location.protocol.startsWith("http")) {
+        return window.location.origin + window.location.pathname;
+      }
+      return CONFIG.siteUrl;
+    }
 
     function init() {
       updateAdminButtonUI();
+      restoreLastShareBox();
       fetchQueue(false);
       subscribeRealtime();
+    }
+
+    function restoreLastShareBox() {
+      try {
+        const saved = localStorage.getItem("muse_my_submitted_code");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && parsed.code) {
+            showShareBox(parsed.code, parsed.slots || 30);
+          }
+        }
+      } catch (e) {}
+    }
+
+    function buildShareText(mode, code, slots) {
+      const url = getShareUrl();
+      if (mode === "nolink") {
+        return `发现一个 Meta Muse 邀请码实时互助接龙工具，能看剩余名额、满额自动轮换置顶，双方各得 10 亿永久 Token！我的邀请码 ${code}（约剩 ${slots} 位）也在里面，欢迎自取或接龙～去 ${CONFIG.githubSearchHint} 点主页链接就能直接用。`;
+      }
+      return `Meta Muse 邀请码实时互助接龙池（双方各得 10 亿永久 Token），支持实时看余量、满额自动随机置顶！我的码 ${code}（约剩 ${slots} 位）已加入队列，欢迎自取或把你的码也挂上去 👉 ${url}`;
+    }
+
+    function showShareBox(code, slots) {
+      lastSubmitted = { code, slots };
+      document.getElementById("shareCodeBadge").textContent = code;
+      document.getElementById("sharePreview").textContent = buildShareText("link", code, slots);
+      document.getElementById("shareBox").style.display = "block";
+    }
+
+    async function copyShareText(mode, btnEl) {
+      if (!lastSubmitted) return;
+      const text = buildShareText(mode, lastSubmitted.code, lastSubmitted.slots);
+      await writeClipboard(text);
+
+      showToast(mode === "nolink" ? "已复制无链接文案，可直接发抖音/小红书" : "已复制带链接分享文案，快去发群或论坛吧！");
+      flashButton(btnEl, "已复制 ✓");
+    }
+
+    async function copyGeneralShare(btnEl) {
+      const url = getShareUrl();
+      const text = `Meta Muse 邀请码实时互助接龙池（双方各得 10 亿永久 Token），支持众包看余量、满额自动随机置顶，欢迎自取或挂上你的码 👉 ${url}`;
+      await writeClipboard(text);
+      showToast("已复制接龙页分享文案！");
+      flashButton(btnEl, "已复制 ✓");
     }
 
     async function fetchQueue(manual = false) {
@@ -727,14 +873,12 @@
     function pickFeatured(list) {
       const activeList = list.filter(item => !isCodeFull(item));
 
-      // 1. 优先展示未满的站长置顶码
       const pinned = activeList.find(item => item.is_pinned);
       if (pinned) {
         currentRandomFeaturedCode = null;
         return { item: pinned, mode: "pinned", activeCount: activeList.length };
       }
 
-      // 2. 站长置顶码已满（或未设置）时，自动随机抽取一位未满的互助用户置顶
       if (activeList.length > 0) {
         let chosen = activeList.find(item => item.code === currentRandomFeaturedCode);
         if (!chosen) {
@@ -744,7 +888,6 @@
         return { item: chosen, mode: "random", activeCount: activeList.length };
       }
 
-      // 3. 队列中所有码都已满
       currentRandomFeaturedCode = null;
       return { item: null, mode: "empty", activeCount: 0 };
     }
@@ -958,6 +1101,7 @@
       if (error) {
         if (error.code === "23505") {
           showToast(`邀请码 ${code} 已经在接龙列表中了！`);
+          showShareBox(code, remainingSlots);
         } else {
           console.error(error);
           showToast("发布失败，请检查数据库连接");
@@ -966,10 +1110,13 @@
       }
 
       localStorage.setItem("muse_last_submit", String(Date.now()));
+      localStorage.setItem("muse_my_submitted_code", JSON.stringify({ code, slots: remainingSlots }));
       codeInput.value = "";
       slotsInput.value = "";
       noteInput.value = "";
-      showToast(`邀请码 ${code}（剩余 ${remainingSlots} 位）已发布！`);
+
+      showShareBox(code, remainingSlots);
+      showToast(`邀请码 ${code}（剩余 ${remainingSlots} 位）已发布！快复制下方文案转发吧`);
       fetchQueue(false);
     }
 
@@ -983,7 +1130,7 @@
         console.error(error);
         btnEl.disabled = false;
         btnEl.textContent = "已用 -1";
-        showToast("更新失败，请稍后重试");
+        showToast(error.message || "更新失败，请稍后重试");
         return;
       }
 
@@ -1006,7 +1153,7 @@
         console.error(error);
         btnEl.disabled = false;
         btnEl.textContent = "已满";
-        showToast("反馈失败，请稍后重试");
+        showToast(error.message || "反馈失败，请稍后重试");
         return;
       }
 
@@ -1014,7 +1161,7 @@
       if (data >= FULL_REPORT_THRESHOLD) {
         showToast(`${code} 已标记满额并自动沉底，感谢反馈！`);
       } else {
-        showToast(`已记录反馈（${data}/${FULL_REPORT_THRESHOLD}），再有 1 人确认将自动沉底`);
+        showToast(`已记录反馈（${data}/${FULL_REPORT_THRESHOLD}），满 ${FULL_REPORT_THRESHOLD} 人确认将自动沉底`);
       }
       fetchQueue(false);
     }
@@ -1102,29 +1249,34 @@
       callAdminRpc({ code, doDelete: true }, `已删除 ${code}`);
     }
 
-    async function copyCode(code, btnEl) {
+    async function writeClipboard(text) {
       try {
-        await navigator.clipboard.writeText(code);
+        await navigator.clipboard.writeText(text);
       } catch (err) {
         const textarea = document.createElement("textarea");
-        textarea.value = code;
+        textarea.value = text;
         document.body.appendChild(textarea);
         textarea.select();
         document.execCommand("copy");
         document.body.removeChild(textarea);
       }
+    }
 
+    function flashButton(btnEl, tempText) {
+      if (!btnEl) return;
+      const originalText = btnEl.textContent;
+      btnEl.textContent = tempText;
+      btnEl.classList.add("copied");
+      setTimeout(() => {
+        btnEl.textContent = originalText;
+        btnEl.classList.remove("copied");
+      }, 1800);
+    }
+
+    async function copyCode(code, btnEl) {
+      await writeClipboard(code);
       showToast(`已复制 ${code}！兑换完记得点「已用 -1」帮大家更新余量`);
-
-      if (btnEl) {
-        const originalText = btnEl.textContent;
-        btnEl.textContent = "已复制 ✓";
-        btnEl.classList.add("copied");
-        setTimeout(() => {
-          btnEl.textContent = originalText;
-          btnEl.classList.remove("copied");
-        }, 1800);
-      }
+      flashButton(btnEl, "已复制 ✓");
     }
 
     function formatRelativeTime(isoString) {
