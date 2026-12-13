@@ -190,6 +190,23 @@
       background: var(--accent);
     }
 
+    .btn-reroll {
+      background: rgba(139, 92, 246, 0.18);
+      color: #ddd6fe;
+      border: 1px solid rgba(139, 92, 246, 0.45);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+
+    .btn-reroll:hover {
+      background: rgba(139, 92, 246, 0.32);
+    }
+
     .featured-desc {
       margin-top: 12px;
       font-size: 13px;
@@ -296,6 +313,29 @@
     .input-note {
       flex: 1;
       min-width: 160px;
+    }
+
+    .quick-tags {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .quick-tag {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .quick-tag:hover {
+      color: var(--text);
+      border-color: var(--primary);
     }
 
     .btn-submit {
@@ -692,7 +732,7 @@
     <!-- 访客提交接龙 -->
     <section class="submit-card">
       <h2 class="section-title">发布我的邀请码到接龙池</h2>
-      <p class="section-sub">如实填写当前剩余名额（1～30），当前置顶码满额后将从队列中随机抽取置顶：</p>
+      <p class="section-sub">如实填写当前剩余名额（1～30），当前置顶码满额后将从队列中随机抽取置顶（严禁广告/联系方式）：</p>
       <form class="form-row" onsubmit="handleAddCode(event)">
         <input
           type="text"
@@ -716,10 +756,15 @@
           id="inputNote"
           class="input-note"
           maxlength="40"
-          placeholder="备注（选填，如：新号互助）"
+          placeholder="备注（选填，严禁微信号/广告）"
         />
         <button type="submit" id="submitBtn" class="btn-submit">发布到队列</button>
       </form>
+      <div class="quick-tags">
+        <button type="button" class="quick-tag" onclick="pickNoteTag('新号刚注册，余量充足')">+ 新号刚注册</button>
+        <button type="button" class="quick-tag" onclick="pickNoteTag('在线互助，用完请点 -1')">+ 在线互助</button>
+        <button type="button" class="quick-tag" onclick="pickNoteTag('差最后几位拉满，感谢助力')">+ 差最后几位</button>
+      </div>
 
       <!-- 提交成功后自动展示的一键复制分享文案区 -->
       <div id="shareBox" class="share-box" style="display:none;">
@@ -748,7 +793,7 @@
           <button class="btn-refresh" onclick="fetchQueue(true)">刷新</button>
         </div>
       </div>
-      <p class="crowd-tip">💡 互助公约：兑换成功后请顺手点一下 <strong>「已用 -1」</strong>；若提示已满请点 <strong>「已满」</strong>（3 人反馈自动沉底并轮换）。</p>
+      <p class="crowd-tip">💡 互助公约：兑换成功后请顺手点 <strong>「已用 -1」</strong>（可自动恢复误报）；请先复制验证 15 秒后再点 <strong>「已满」</strong>，防恶意踢榜。</p>
       <div class="queue-list" id="queueList">
         <div class="empty-state">正在同步云端接龙数据...</div>
       </div>
@@ -769,19 +814,48 @@
       githubSearchHint: "GitHub 搜 xeriouspear 找到 muse-referral-train"
     };
 
-    const FULL_REPORT_THRESHOLD = 3;
+    const REPORT_DEMOTE_THRESHOLD = 3; // 3 人反馈仅移出随机置顶池，不直接判死
+    const COPY_VERIFY_WAIT_MS = 15000; // 复制后至少 15 秒才允许点「已满」
+    const AD_BLOCK_REGEX = /(https?:\/\/|www\.|\.com|\.cn|\.top|\.xyz|微信|vx|wx|加v|加微|代拉|代刷|包拉满|包满|收费|付费|块钱|元包|加群|qq群|电报|tg|私聊|有偿)/i;
+
     const sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey);
 
     let allCodes = [];
     let currentRandomFeaturedCode = null;
     let lastSubmitted = null;
     let adminPass = sessionStorage.getItem("muse_admin_pass") || "";
+    const copiedAtMap = {}; // { [code]: timestamp }
 
     function getShareUrl() {
       if (window.location.protocol.startsWith("http")) {
         return window.location.origin + window.location.pathname;
       }
       return CONFIG.siteUrl;
+    }
+
+    function pickNoteTag(txt) {
+      document.getElementById("inputNote").value = txt;
+    }
+
+    // 动态核销阈值：与后端 muse_full_threshold 保持一致
+    function getFullThreshold(slots) {
+      const s = slots ?? 30;
+      if (s <= 5) return 3;
+      if (s <= 15) return 5;
+      return 8;
+    }
+
+    function isCodeFull(item) {
+      const slots = item.remaining_slots ?? 30;
+      const reports = item.full_reports ?? 0;
+      return slots <= 0 || reports >= getFullThreshold(slots);
+    }
+
+    // 随机置顶降权保护：满 3 人反馈先退回普通列表，不直接判死刑
+    function isEligibleForRandomFeatured(item) {
+      if (isCodeFull(item)) return false;
+      if (item.is_pinned) return false;
+      return (item.full_reports ?? 0) < REPORT_DEMOTE_THRESHOLD;
     }
 
     function init() {
@@ -822,7 +896,6 @@
       if (!lastSubmitted) return;
       const text = buildShareText(mode, lastSubmitted.code, lastSubmitted.slots);
       await writeClipboard(text);
-
       showToast(mode === "nolink" ? "已复制无链接文案，可直接发抖音/小红书" : "已复制带链接分享文案，快去发群或论坛吧！");
       flashButton(btnEl, "已复制 ✓");
     }
@@ -835,17 +908,19 @@
       flashButton(btnEl, "已复制 ✓");
     }
 
+    // 修复 1：优先按 is_pinned 倒序，确保超过 80/100 条后站长置顶码永不被挤掉
     async function fetchQueue(manual = false) {
       const { data, error } = await sb
         .from("muse_codes")
         .select("code, note, remaining_slots, full_reports, is_pinned, created_at, updated_at")
+        .order("is_pinned", { ascending: false })
         .order("created_at", { ascending: false })
-        .limit(80);
+        .limit(100);
 
       if (error) {
         console.error("读取失败:", error);
         document.getElementById("queueList").innerHTML =
-          `<div class="empty-state">数据库连接失败，请确认已在 SQL Editor 执行最新升级脚本</div>`;
+          `<div class="empty-state">数据库连接失败，请确认已在 SQL Editor 执行加固脚本</div>`;
         return;
       }
 
@@ -854,20 +929,36 @@
       if (manual) showToast("已刷新最新接龙列表");
     }
 
+    // 修复 3：Realtime 零查询本地增量更新，避免高并发全量重拉雪崩
     function subscribeRealtime() {
       sb.channel("public:muse_codes")
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "muse_codes" },
-          () => {
-            fetchQueue(false);
+          (payload) => {
+            if (payload.eventType === "INSERT" && payload.new) {
+              const idx = allCodes.findIndex(c => c.code === payload.new.code);
+              if (idx === -1) {
+                allCodes.unshift(payload.new);
+              } else {
+                allCodes[idx] = payload.new;
+              }
+              renderAll();
+            } else if (payload.eventType === "UPDATE" && payload.new) {
+              const idx = allCodes.findIndex(c => c.code === payload.new.code);
+              if (idx !== -1) {
+                allCodes[idx] = { ...allCodes[idx], ...payload.new };
+              } else {
+                allCodes.unshift(payload.new);
+              }
+              renderAll();
+            } else if (payload.eventType === "DELETE" && payload.old) {
+              allCodes = allCodes.filter(c => c.code !== payload.old.code);
+              renderAll();
+            }
           }
         )
         .subscribe();
-    }
-
-    function isCodeFull(item) {
-      return (item.remaining_slots ?? 30) <= 0 || (item.full_reports ?? 0) >= FULL_REPORT_THRESHOLD;
     }
 
     function pickFeatured(list) {
@@ -879,13 +970,17 @@
         return { item: pinned, mode: "pinned", activeCount: activeList.length };
       }
 
-      if (activeList.length > 0) {
-        let chosen = activeList.find(item => item.code === currentRandomFeaturedCode);
+      // 随机置顶优先从无争议的健康码中抽取；若全池都有反馈则回退到所有未满码
+      const cleanCandidates = activeList.filter(isEligibleForRandomFeatured);
+      const pool = cleanCandidates.length > 0 ? cleanCandidates : activeList;
+
+      if (pool.length > 0) {
+        let chosen = pool.find(item => item.code === currentRandomFeaturedCode);
         if (!chosen) {
-          chosen = activeList[Math.floor(Math.random() * activeList.length)];
+          chosen = pool[Math.floor(Math.random() * pool.length)];
           currentRandomFeaturedCode = chosen.code;
         }
-        return { item: chosen, mode: "random", activeCount: activeList.length };
+        return { item: chosen, mode: "random", activeCount: pool.length };
       }
 
       currentRandomFeaturedCode = null;
@@ -894,11 +989,13 @@
 
     function rerollFeatured() {
       const activeList = allCodes.filter(item => !isCodeFull(item) && !item.is_pinned);
-      if (activeList.length <= 1) {
+      const cleanCandidates = activeList.filter(isEligibleForRandomFeatured);
+      const pool = cleanCandidates.length > 0 ? cleanCandidates : activeList;
+      if (pool.length <= 1) {
         showToast("当前队列中只有这 1 个可用邀请码啦");
         return;
       }
-      const candidates = activeList.filter(item => item.code !== currentRandomFeaturedCode);
+      const candidates = pool.filter(item => item.code !== currentRandomFeaturedCode);
       const next = candidates[Math.floor(Math.random() * candidates.length)];
       currentRandomFeaturedCode = next.code;
       renderAll();
@@ -970,12 +1067,12 @@
                 ${alreadyUsed ? "disabled" : ""}
               >${alreadyUsed ? "已登记" : "已用 -1"}</button>
               ${isRandom ? `
+                ${activeCount > 1 ? `<button class="btn-reroll" onclick="rerollFeatured()">🎲 换一个</button>` : ""}
                 <button
                   class="btn-mini btn-full"
                   onclick="handleReportFull('${code}', this)"
                   ${alreadyReported ? "disabled" : ""}
                 >${alreadyReported ? "已反馈" : "已满"}</button>
-                ${activeCount > 1 ? `<button class="btn-mini" onclick="rerollFeatured()">🎲 换一个</button>` : ""}
               ` : ""}
             </div>
           </div>
@@ -1010,6 +1107,7 @@
         const code = escapeHtml(item.code);
         const slots = item.remaining_slots ?? 30;
         const reports = item.full_reports ?? 0;
+        const threshold = getFullThreshold(slots);
         const full = isCodeFull(item);
 
         const alreadyUsed = localStorage.getItem(`muse_used_${code}`) === "1";
@@ -1025,7 +1123,7 @@
         }
 
         const reportHint = (!full && reports > 0)
-          ? `<span class="report-hint">· ${reports}人反馈已满</span>`
+          ? `<span class="report-hint">· ${reports}/${threshold}人反馈可能已满</span>`
           : "";
 
         return `
@@ -1061,6 +1159,7 @@
       }).join("");
     }
 
+    // 修复 2 & 4：改走安全 RPC submit_code（后端 IP 限流 + 广告词拦截）
     async function handleAddCode(e) {
       e.preventDefault();
       const codeInput = document.getElementById("inputCode");
@@ -1082,6 +1181,11 @@
         return;
       }
 
+      if (AD_BLOCK_REGEX.test(note)) {
+        showToast("备注包含疑似广告或联系方式，请修改后再提交");
+        return;
+      }
+
       const lastSubmit = Number(localStorage.getItem("muse_last_submit") || 0);
       if (!adminPass && Date.now() - lastSubmit < 30000) {
         showToast("提交太频繁啦，请 30 秒后再试");
@@ -1091,20 +1195,22 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "发布中...";
 
-      const { error } = await sb
-        .from("muse_codes")
-        .insert([{ code, note, remaining_slots: remainingSlots }]);
+      const { error } = await sb.rpc("submit_code", {
+        p_code: code,
+        p_slots: remainingSlots,
+        p_note: note
+      });
 
       submitBtn.disabled = false;
       submitBtn.textContent = "发布到队列";
 
       if (error) {
-        if (error.code === "23505") {
+        if (error.code === "23505" || (error.message && error.message.includes("duplicate key"))) {
           showToast(`邀请码 ${code} 已经在接龙列表中了！`);
           showShareBox(code, remainingSlots);
         } else {
           console.error(error);
-          showToast("发布失败，请检查数据库连接");
+          showToast(error.message || "发布失败，请稍后重试");
         }
         return;
       }
@@ -1140,11 +1246,19 @@
       } else {
         showToast(`感谢互助！${code} 剩余名额已更新为约 ${data} 位`);
       }
-      fetchQueue(false);
     }
 
+    // 防恶意点满：需先复制该码并间隔 15 秒，且使用动态核销阈值
     async function handleReportFull(code, btnEl) {
       if (localStorage.getItem(`muse_full_${code}`) === "1") return;
+
+      const copiedAt = copiedAtMap[code] || Number(sessionStorage.getItem(`muse_copied_at_${code}`) || 0);
+      if (!adminPass && (!copiedAt || Date.now() - copiedAt < COPY_VERIFY_WAIT_MS)) {
+        const waitSec = copiedAt ? Math.ceil((COPY_VERIFY_WAIT_MS - (Date.now() - copiedAt)) / 1000) : 15;
+        showToast(copiedAt ? `请先去 Muse 粘贴验证（${waitSec} 秒后可反馈已满）` : "请先点击「复制」去 Muse 验证后再反馈已满");
+        return;
+      }
+
       btnEl.disabled = true;
       btnEl.textContent = "提交中...";
 
@@ -1158,12 +1272,16 @@
       }
 
       localStorage.setItem(`muse_full_${code}`, "1");
-      if (data >= FULL_REPORT_THRESHOLD) {
-        showToast(`${code} 已标记满额并自动沉底，感谢反馈！`);
+      const reports = typeof data === "object" && data ? data.full_reports : Number(data || 1);
+      const threshold = typeof data === "object" && data && data.threshold ? data.threshold : 3;
+
+      if (reports >= threshold) {
+        showToast(`${code} 已达核销阈值并自动沉底，感谢反馈！`);
+      } else if (reports >= REPORT_DEMOTE_THRESHOLD) {
+        showToast(`已记录反馈（${reports}/${threshold}），该码已暂退普通列表等待核实`);
       } else {
-        showToast(`已记录反馈（${data}/${FULL_REPORT_THRESHOLD}），满 ${FULL_REPORT_THRESHOLD} 人确认将自动沉底`);
+        showToast(`已记录反馈（${reports}/${threshold}），满 ${threshold} 人确认将自动沉底`);
       }
-      fetchQueue(false);
     }
 
     /* ================= 站长网页端管理功能 ================= */
@@ -1213,7 +1331,7 @@
           sessionStorage.removeItem("muse_admin_pass");
           updateAdminButtonUI();
           renderAll();
-          showToast("管理口令错误，请重新验证");
+          showToast(error.message);
         } else {
           showToast("操作失败：" + (error.message || "未知错误"));
         }
@@ -1249,17 +1367,25 @@
       callAdminRpc({ code, doDelete: true }, `已删除 ${code}`);
     }
 
+    // 修复 5：兼容 iOS Safari / 抖音 / 微信内置浏览器复制
     async function writeClipboard(text) {
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch (err) {
-        const textarea = document.createElement("textarea");
-        textarea.value = text;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textarea);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch (err) {}
       }
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.readOnly = true;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.setSelectionRange(0, textarea.value.length);
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
     }
 
     function flashButton(btnEl, tempText) {
@@ -1275,6 +1401,9 @@
 
     async function copyCode(code, btnEl) {
       await writeClipboard(code);
+      const now = Date.now();
+      copiedAtMap[code] = now;
+      sessionStorage.setItem(`muse_copied_at_${code}`, String(now));
       showToast(`已复制 ${code}！兑换完记得点「已用 -1」帮大家更新余量`);
       flashButton(btnEl, "已复制 ✓");
     }
