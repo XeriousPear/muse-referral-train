@@ -616,6 +616,34 @@
       margin-right: 4px;
     }
 
+    .admin-batch-card {
+      background: rgba(245, 158, 11, 0.06);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 24px;
+    }
+
+    .admin-batch-card textarea {
+      width: 100%;
+      min-height: 110px;
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+      margin-bottom: 10px;
+    }
+
+    .admin-batch-card textarea:focus {
+      border-color: var(--warn);
+    }
+
     footer {
       margin-top: 36px;
       text-align: center;
@@ -783,6 +811,21 @@
       </div>
     </section>
 
+    <!-- 站长专属批量免限流导入区（仅进入站长管理模式后显示） -->
+    <section id="adminBatchBox" class="admin-batch-card" style="display:none;">
+      <h2 class="section-title" style="color:#fbbf24;">⚡ 站长批量导入（免限流 · 自动去重）</h2>
+      <p class="section-sub">可直接粘贴逗号/空格/换行分隔的 6 位邀请码（或整段评论文本），支持 <code>邀请码 余量</code> 格式，自动跳过重复项：</p>
+      <textarea id="adminBatchInput" placeholder="示例：
+EXFXAO, 1LMJF5, IITT7A
+或每行一条（可选带余量）：
+R2XADV 25"></textarea>
+      <div class="form-row">
+        <input type="number" id="adminBatchSlots" class="input-slots" min="1" max="30" value="30" placeholder="默认余量(1-30)" />
+        <input type="text" id="adminBatchNote" class="input-note" maxlength="40" value="评论区自动收录 · 剩余充足，欢迎互填" placeholder="统一备注" />
+        <button type="button" id="adminBatchBtn" class="btn-share-primary" style="background:#f59e0b;color:#111827;" onclick="handleAdminBatchSubmit()">一键批量入池</button>
+      </div>
+    </section>
+
     <!-- 接龙列表 -->
     <section>
       <div class="list-header">
@@ -915,7 +958,7 @@
         .select("code, note, remaining_slots, full_reports, is_pinned, created_at, updated_at")
         .order("is_pinned", { ascending: false })
         .order("created_at", { ascending: false })
-        .limit(100);
+        .limit(300);
 
       if (error) {
         console.error("读取失败:", error);
@@ -1195,11 +1238,27 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "发布中...";
 
-      const { error } = await sb.rpc("submit_code", {
-        p_code: code,
-        p_slots: remainingSlots,
-        p_note: note
-      });
+      let error = null;
+      if (adminPass) {
+        const res = await sb.rpc("admin_batch_submit_codes", {
+          admin_pass: adminPass,
+          items: [{ code, remaining_slots: remainingSlots, note }]
+        });
+        error = res.error;
+        if (!error && res.data && res.data.skipped > 0) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "发布到队列";
+          showToast(`邀请码 ${code} 已经在接龙列表中了！`);
+          return;
+        }
+      } else {
+        const res = await sb.rpc("submit_code", {
+          p_code: code,
+          p_slots: remainingSlots,
+          p_note: note
+        });
+        error = res.error;
+      }
 
       submitBtn.disabled = false;
       submitBtn.textContent = "发布到队列";
@@ -1210,6 +1269,12 @@
           showShareBox(code, remainingSlots);
         } else {
           console.error(error);
+          if (error.message && error.message.includes("管理口令错误")) {
+            adminPass = "";
+            sessionStorage.removeItem("muse_admin_pass");
+            updateAdminButtonUI();
+            renderAll();
+          }
           showToast(error.message || "发布失败，请稍后重试");
         }
         return;
@@ -1306,13 +1371,87 @@
 
     function updateAdminButtonUI() {
       const btn = document.getElementById("adminToggleBtn");
+      const batchBox = document.getElementById("adminBatchBox");
       if (adminPass) {
         btn.textContent = "🔓 退出站长管理模式";
         btn.classList.add("active");
+        if (batchBox) batchBox.style.display = "block";
       } else {
         btn.textContent = "⚙️ 站长管理";
         btn.classList.remove("active");
+        if (batchBox) batchBox.style.display = "none";
       }
+    }
+
+    async function handleAdminBatchSubmit() {
+      if (!adminPass) {
+        showToast("请先点击页面底部进入站长管理模式");
+        return;
+      }
+      const raw = document.getElementById("adminBatchInput").value || "";
+      const defaultSlots = Math.max(1, Math.min(30, parseInt(document.getElementById("adminBatchSlots").value, 10) || 30));
+      const note = (document.getElementById("adminBatchNote").value || "").trim() || "评论区自动收录 · 剩余充足，欢迎互填";
+      const btn = document.getElementById("adminBatchBtn");
+
+      const seen = new Set();
+      const items = [];
+      const lines = raw.split(/[\r\n]+/);
+      for (const line of lines) {
+        const tokens = line.toUpperCase().match(/[A-Z0-9]{6}/g);
+        if (!tokens) continue;
+        if (tokens.length === 1) {
+          const code = tokens[0];
+          if (!seen.has(code)) {
+            seen.add(code);
+            const rest = line.toUpperCase().replace(code, "");
+            const slotMatch = rest.match(/(?:剩|余|还有|\s)(\d{1,2})(?:\s|个|位|次|$)/);
+            const parsedSlot = slotMatch ? parseInt(slotMatch[1], 10) : defaultSlots;
+            const slots = (parsedSlot >= 1 && parsedSlot <= 30) ? parsedSlot : defaultSlots;
+            items.push({ code, remaining_slots: slots, note });
+          }
+        } else {
+          for (const code of tokens) {
+            if (!seen.has(code)) {
+              seen.add(code);
+              items.push({ code, remaining_slots: defaultSlots, note });
+            }
+          }
+        }
+      }
+
+      if (items.length === 0) {
+        showToast("未识别到有效的 6 位字母/数字邀请码");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = `导入中 (${items.length} 条)...`;
+
+      const { data, error } = await sb.rpc("admin_batch_submit_codes", {
+        admin_pass: adminPass,
+        items
+      });
+
+      btn.disabled = false;
+      btn.textContent = "一键批量入池";
+
+      if (error) {
+        console.error(error);
+        if (error.message && error.message.includes("管理口令错误")) {
+          adminPass = "";
+          sessionStorage.removeItem("muse_admin_pass");
+          updateAdminButtonUI();
+          renderAll();
+        }
+        showToast(error.message || "批量导入失败");
+        return;
+      }
+
+      const ins = data?.inserted ?? 0;
+      const skip = data?.skipped ?? 0;
+      document.getElementById("adminBatchInput").value = "";
+      showToast(`批量导入完成：成功新增 ${ins} 条，跳过重复 ${skip} 条`);
+      fetchQueue(false);
     }
 
     async function callAdminRpc(payload, successMsg) {
