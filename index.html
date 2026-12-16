@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meta Muse 邀请码互助接龙 · 双方各得 10 亿 Token  <script type="text/javascript">
+  <title>Meta Muse 邀请码互助接龙 · 双方各得 10 亿 Token</title>
+  <script type="text/javascript">
     (function(c,l,a,r,i,t,y){
         c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
         t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
         y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
     })(window, document, "clarity", "script", "zsi48ir741");
   </script>
-</title>
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -215,16 +215,45 @@
     }
 
     .featured-desc {
-      margin-top: 12px;
-      font-size: 13px;
+      margin-top: 8px;
+      font-size: 12.5px;
       color: #cbd5e1;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      padding-top: 10px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
+    }
+
+    .featured-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-top: 6px;
+    }
+
+    .featured-item {
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .featured-item:first-child {
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .featured-rank {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: rgba(59, 130, 246, 0.22);
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      color: #93c5fd;
+      font-size: 12px;
+      font-weight: 700;
     }
 
     /* 兑换步骤提示 */
@@ -1017,51 +1046,38 @@ R2XADV 25"></textarea>
         .subscribe();
     }
 
+    const DAILY_PIN_COUNT = 3;
+
     function pickFeatured(list) {
       const activeList = list.filter(item => !isCodeFull(item));
 
-      const pinned = activeList.find(item => item.is_pinned);
-      if (pinned) {
+      const pinnedList = activeList
+        .filter(item => item.is_pinned)
+        .sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at))
+        .slice(0, DAILY_PIN_COUNT);
+
+      if (pinnedList.length > 0) {
         currentRandomFeaturedCode = null;
-        return { item: pinned, mode: "pinned", activeCount: activeList.length };
+        return { items: pinnedList, mode: "pinned", activeCount: activeList.length };
       }
 
-      // 随机置顶优先从无争议的健康码中抽取；若全池都有反馈则回退到所有未满码
+      // 兜底：若数据库尚未有置顶记录，临时从健康池取最多 3 个
       const cleanCandidates = activeList.filter(isEligibleForRandomFeatured);
       const pool = cleanCandidates.length > 0 ? cleanCandidates : activeList;
 
       if (pool.length > 0) {
-        let chosen = pool.find(item => item.code === currentRandomFeaturedCode);
-        if (!chosen) {
-          chosen = pool[Math.floor(Math.random() * pool.length)];
-          currentRandomFeaturedCode = chosen.code;
-        }
-        return { item: chosen, mode: "random", activeCount: pool.length };
+        return { items: pool.slice(0, DAILY_PIN_COUNT), mode: "random", activeCount: pool.length };
       }
 
       currentRandomFeaturedCode = null;
-      return { item: null, mode: "empty", activeCount: 0 };
-    }
-
-    function rerollFeatured() {
-      const activeList = allCodes.filter(item => !isCodeFull(item) && !item.is_pinned);
-      const cleanCandidates = activeList.filter(isEligibleForRandomFeatured);
-      const pool = cleanCandidates.length > 0 ? cleanCandidates : activeList;
-      if (pool.length <= 1) {
-        showToast("当前队列中只有这 1 个可用邀请码啦");
-        return;
-      }
-      const candidates = pool.filter(item => item.code !== currentRandomFeaturedCode);
-      const next = candidates[Math.floor(Math.random() * candidates.length)];
-      currentRandomFeaturedCode = next.code;
-      renderAll();
-      showToast(`已随机切换置顶码：${next.code}`);
+      return { items: [], mode: "empty", activeCount: 0 };
     }
 
     function renderAll() {
       const featured = pickFeatured(allCodes);
       renderFeatured(featured);
-      renderQueue(allCodes, featured.item ? featured.item.code : null);
+      const excludeSet = new Set(featured.items.map(item => item.code));
+      renderQueue(allCodes, excludeSet);
     }
 
     function renderAdminControls(item) {
@@ -1083,10 +1099,10 @@ R2XADV 25"></textarea>
       `;
     }
 
-    function renderFeatured({ item, mode, activeCount }) {
+    function renderFeatured({ items, mode }) {
       const container = document.getElementById("featuredContainer");
 
-      if (mode === "empty" || !item) {
+      if (mode === "empty" || !items || items.length === 0) {
         container.innerHTML = `
           <div class="featured-card is-random">
             <span class="featured-tag">🎲 置顶位空缺中</span>
@@ -1098,51 +1114,67 @@ R2XADV 25"></textarea>
         return;
       }
 
-      const code = escapeHtml(item.code);
-      const slots = item.remaining_slots ?? 30;
       const isRandom = mode === "random";
-      const alreadyUsed = localStorage.getItem(`muse_used_${code}`) === "1";
-      const alreadyReported = localStorage.getItem(`muse_full_${code}`) === "1";
+      const tagText = isRandom
+        ? `🎲 幸运推荐置顶（${items.length} 个） · 每日 0 点轮换`
+        : `📌 今日置顶推荐（${items.length} 个） · 每日 0 点轮换`;
 
-      const tagText = isRandom ? "🎲 幸运随机置顶 · 每日 0 点轮换" : "📌 今日置顶推荐 · 每日 0 点轮换";
-      const pillClass = slots <= 5 ? "quota-pill low" : "quota-pill";
+      const itemsHtml = items.map((item, idx) => {
+        const code = escapeHtml(item.code);
+        const slots = item.remaining_slots ?? 30;
+        const reports = item.full_reports ?? 0;
+        const threshold = getFullThreshold(slots);
+        const alreadyUsed = localStorage.getItem(`muse_used_${code}`) === "1";
+        const alreadyReported = localStorage.getItem(`muse_full_${code}`) === "1";
+        const pillClass = slots <= 5 ? "quota-pill low" : "quota-pill";
+        const reportHint = reports > 0
+          ? `<span class="report-hint">· ${reports}/${threshold}人反馈可能已满</span>`
+          : "";
 
-      container.innerHTML = `
-        <div class="featured-card ${isRandom ? "is-random" : ""}">
-          <span class="featured-tag">${tagText}</span>
-          <div class="featured-top">
-            <div class="code-box">
-              <span class="code-value">${code}</span>
-              <span class="${pillClass}">约剩 ${slots} / 30 名额</span>
-            </div>
-            <div class="featured-actions">
-              <button class="btn-copy" onclick="copyCode('${code}', this)">一键复制邀请码</button>
-              <button
-                class="btn-mini btn-used"
-                onclick="handleMarkUsed('${code}', this)"
-                ${alreadyUsed ? "disabled" : ""}
-              >${alreadyUsed ? "已登记" : "已用 -1"}</button>
-              ${isRandom ? `
-                ${activeCount > 1 ? `<button class="btn-reroll" onclick="rerollFeatured()">🎲 换一个</button>` : ""}
+        return `
+          <div class="featured-item">
+            <div class="featured-top">
+              <div class="code-box">
+                <span class="featured-rank">${idx + 1}</span>
+                <span class="code-value">${code}</span>
+                <span class="${pillClass}">约剩 ${slots} / 30</span>
+                ${reportHint}
+              </div>
+              <div class="featured-actions">
+                <button class="btn-copy" onclick="copyCode('${code}', this)">一键复制</button>
+                <button
+                  class="btn-mini btn-used"
+                  onclick="handleMarkUsed('${code}', this)"
+                  ${alreadyUsed ? "disabled" : ""}
+                >${alreadyUsed ? "已登记" : "已用 -1"}</button>
                 <button
                   class="btn-mini btn-full"
                   onclick="handleReportFull('${code}', this)"
                   ${alreadyReported ? "disabled" : ""}
                 >${alreadyReported ? "已反馈" : "已满"}</button>
-              ` : ""}
+              </div>
             </div>
+            <div class="featured-desc">
+              <span>${escapeHtml(item.note || "互助接龙，欢迎使用！兑换完请顺手点一下「已用 -1」")}</span>
+            </div>
+            ${renderAdminControls(item)}
           </div>
-          <div class="featured-desc">
-            <span>${escapeHtml(item.note || "互助接龙，欢迎使用！兑换完请顺手点一下「已用 -1」")}</span>
+        `;
+      }).join("");
+
+      container.innerHTML = `
+        <div class="featured-card ${isRandom ? "is-random" : ""}">
+          <span class="featured-tag">${tagText}</span>
+          <div class="featured-list">
+            ${itemsHtml}
           </div>
-          ${renderAdminControls(item)}
         </div>
       `;
     }
 
-    function renderQueue(list, excludeCode) {
+    function renderQueue(list, excludeSet) {
       const container = document.getElementById("queueList");
-      const visibleList = list.filter(item => item.code !== excludeCode);
+      const visibleList = list.filter(item => !excludeSet.has(item.code));
 
       const sorted = [...visibleList].sort((a, b) => {
         const aFull = isCodeFull(a) ? 1 : 0;
@@ -1320,7 +1352,8 @@ R2XADV 25"></textarea>
 
       localStorage.setItem(`muse_used_${code}`, "1");
       if (data <= 0) {
-        showToast(`${code} 已拉满！顶部置顶位将自动切换下一位互助伙伴`);
+        showToast(`${code} 已拉满！置顶位已自动补位`);
+        fetchQueue(false);
       } else {
         showToast(`感谢互助！${code} 剩余名额已更新为约 ${data} 位`);
       }
@@ -1354,9 +1387,10 @@ R2XADV 25"></textarea>
       const threshold = typeof data === "object" && data && data.threshold ? data.threshold : 3;
 
       if (reports >= threshold) {
-        showToast(`${code} 已达核销阈值并自动沉底，感谢反馈！`);
+        showToast(`${code} 已达核销阈值并自动沉底，置顶位已自动补位！`);
+        fetchQueue(false);
       } else if (reports >= REPORT_DEMOTE_THRESHOLD) {
-        showToast(`已记录反馈（${reports}/${threshold}），该码已暂退普通列表等待核实`);
+        showToast(`已记录反馈（${reports}/${threshold}），满 ${threshold} 人确认将自动沉底`);
       } else {
         showToast(`已记录反馈（${reports}/${threshold}），满 ${threshold} 人确认将自动沉底`);
       }
