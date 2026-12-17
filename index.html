@@ -987,7 +987,7 @@ R2XADV 25"></textarea>
       flashButton(btnEl, "已复制 ✓");
     }
 
-    // 修复 1：优先按 is_pinned 倒序，确保超过 80/100 条后站长置顶码永不被挤掉
+    // 分页拉取全部邀请码（解除 300 条上限，同时突破 Supabase 单次默认 1000 条限制）
     async function fetchQueue(manual = false) {
       try {
         await sb.rpc("ensure_daily_pin");
@@ -995,23 +995,40 @@ R2XADV 25"></textarea>
         console.warn("daily pin check skipped:", e);
       }
 
-      const { data, error } = await sb
-        .from("muse_codes")
-        .select("code, note, remaining_slots, full_reports, is_pinned, created_at, updated_at")
-        .order("is_pinned", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(300);
+      const PAGE_SIZE = 1000;
+      const seen = new Set();
+      const fetched = [];
+      let from = 0;
 
-      if (error) {
-        console.error("读取失败:", error);
-        document.getElementById("queueList").innerHTML =
-          `<div class="empty-state">数据库连接失败，请确认已在 SQL Editor 执行加固脚本</div>`;
-        return;
+      while (true) {
+        const { data, error } = await sb
+          .from("muse_codes")
+          .select("code, note, remaining_slots, full_reports, is_pinned, created_at, updated_at")
+          .order("is_pinned", { ascending: false })
+          .order("created_at", { ascending: false })
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (error) {
+          console.error("读取失败:", error);
+          document.getElementById("queueList").innerHTML =
+            `<div class="empty-state">数据库连接失败，请确认已在 SQL Editor 执行加固脚本</div>`;
+          return;
+        }
+
+        if (!data || data.length === 0) break;
+        for (const row of data) {
+          if (!seen.has(row.code)) {
+            seen.add(row.code);
+            fetched.push(row);
+          }
+        }
+        if (data.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
       }
 
-      allCodes = data || [];
+      allCodes = fetched;
       renderAll();
-      if (manual) showToast("已刷新最新接龙列表");
+      if (manual) showToast(`已刷新最新接龙列表（共 ${allCodes.length} 条）`);
     }
 
     // 修复 3：Realtime 零查询本地增量更新，避免高并发全量重拉雪崩
